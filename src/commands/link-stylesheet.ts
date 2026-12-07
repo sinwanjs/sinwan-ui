@@ -30,6 +30,11 @@ export async function linkThemeStylesheet(context: CommandContext, themePath: st
     }
   }
 
+  if (ENTRY_STYLESHEETS.some((candidate) => join(projectDir, candidate) === themePath)) {
+    // The theme is itself an entry stylesheet: there is nothing to replace, only to load it.
+    io.stdout(`${colors.warn("Next:")} ${theme} is the theme (it loads Tailwind); make sure the app imports it.\n`);
+    return;
+  }
   const [reference] = ENTRY_STYLESHEETS;
   const specifier = importSpecifier(join(projectDir, reference), themePath);
   io.stdout(

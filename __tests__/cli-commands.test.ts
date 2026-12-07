@@ -8,7 +8,7 @@ import { VITE_AT_ALIAS_ENTRY } from "../src/vite-config-edit";
 import { pathExists } from "../src/fs-utils";
 import { type CliDeps, type Colors, helpText, run } from "../src/index";
 import type { RegistryItem } from "../src/registry/schema";
-import { CLI_VERSION, defaultRegistryUrl } from "../src/version";
+import { CLI_VERSION, defaultRegistryUrl, registryVersionsUrl } from "../src/version";
 import {
   ACME_URL,
   AT_TSCONFIG,
@@ -43,7 +43,7 @@ afterEach(async () => {
   await Promise.all(projects.splice(0).map((entry) => entry.cleanup()));
 });
 
-const ALL_DEPS = { sinwan: "1", tailwindcss: "4", clsx: "2", "tailwind-merge": "3", "tw-animate-css": "1", "sinwan-ui-core": "1" };
+const ALL_DEPS = { sinwan: "1", tailwindcss: "4", clsx: "2", "tailwind-merge": "3", "tw-animate-css": "1", "sinwan-ui-core": "^2.0.0" };
 
 /** A namespaced registry: `card` depends on its own `acme-utils` (bare name) and on default-registry `button` (URL). */
 function acmeItems(): RegistryItem[] {
@@ -126,8 +126,9 @@ describe("sinwan-ui help, version and argument errors", () => {
       expect(help).toContain(`sinwan-ui ${command}`);
     }
     for (const flag of ["--defaults", "--all", "--path <dir>", "--output <dir>"]) expect(help).toContain(flag);
-    expect(help).toContain(`(default: v${CLI_VERSION})`);
-    expect(help).toContain("/public/r");
+    expect(help).toContain("--registry-version <version>");
+    expect(help).toContain(registryVersionsUrl());
+    expect(help).toContain("SINWAN_UI_REGISTRY_ROOT");
     expect(helpText(TAGGED_COLORS)).toContain("<heading>Usage:</heading>");
 
     const io = captureIo();
@@ -641,7 +642,9 @@ describe("sinwan-ui init links the theme from the entry stylesheet", () => {
     const result = await cli("init", "--yes");
     expect(result.code).toBe(0);
     expect(await app.read("src/index.css")).toBe('@import "tailwindcss";\n');
-    expect(result.out).toContain('with @import "./index.css"; (path relative to src/index.css)');
+    // The theme is the entry stylesheet itself: no self-import hint.
+    expect(result.out).not.toContain('@import "./index.css"');
+    expect(result.out).toContain("Next: src/index.css is the theme (it loads Tailwind); make sure the app imports it.\n");
   });
 });
 
@@ -944,8 +947,9 @@ describe("sinwan-ui list and search", () => {
     await app.write("src/components/ui/dialog/index.ts", "only one of two files");
     const result = await cli("list");
     expect(result.out).toContain("  ✓ utils    The utils item\n");
-    expect(result.out).toContain("    dialog   The dialog item\n");
-    expect(result.out).toContain("1 of 6 installed (✓).");
+    // A partial copy (an item that gained a file since) is installed; diff reports the missing file.
+    expect(result.out).toContain("  ✓ dialog   The dialog item\n");
+    expect(result.out).toContain("2 of 6 installed (✓).");
   });
 
   test("search ranks name matches before title and description matches", async () => {

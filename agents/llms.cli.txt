@@ -1,0 +1,87 @@
+# sinwan-ui — cli
+
+> Sources: src/bin.ts, src/index.ts, src/args.ts, src/version.ts, src/errors.ts, src/io.ts, src/ui.ts, src/clack.ts, src/suggest.ts, src/commands/context.ts, src/commands/progress.ts · Command: `sinwan-ui <command> [options]`
+
+## Purpose
+
+How the CLI is run: its commands, the options every command reads, when it asks questions, what `--dry-run` does, and how it reports errors (exit codes, "Did you mean" hints).
+
+## Usage
+
+Run it from the app's directory with `bunx sinwan-ui <command>` (or `npx sinwan-ui`, or a `sinwan-ui` dev dependency). It needs Bun on the machine (`dist/cli.js` starts with `#!/usr/bin/env bun`).
+
+| Command | Does |
+| --- | --- |
+| `sinwan-ui init` | creates `sinwan-ui.json`, checks the `@/*` alias, writes the `utils` and `style` items, links the theme, installs packages (llms.init.txt) |
+| `sinwan-ui add [items...]` | copies items and their registry dependencies, installs their npm packages (llms.add.txt) |
+| `sinwan-ui list` | every registry item; ✓ marks installed ones (llms.browse.txt) |
+| `sinwan-ui search <query>` | items whose name, title or description contain the query (llms.browse.txt) |
+| `sinwan-ui view <items...>` | the item JSON, files included (llms.browse.txt) |
+| `sinwan-ui diff [item]` | installed items that differ from the registry, or a unified diff of one (llms.diff.txt) |
+| `sinwan-ui build [registry.json]` | builds registry JSON from a manifest (llms.build.txt) |
+| `sinwan-ui help` | the help text (also `-h, --help`, or no command) |
+
+Options (any command accepts them; each is used only where it applies):
+
+- `--cwd <dir>` — the project directory (default: the current directory). Relative `--registry` directories and item file paths stay relative to the shell's directory.
+- `-y, --yes` — never ask: defaults are used and local files that differ are kept (unless `--overwrite`).
+- `-d, --defaults` — `init`: the default `sinwan-ui.json` without questions.
+- `--overwrite` — replace local files (and CSS variable values) that differ from the registry.
+- `-a, --all` — `add`: every item of the default registry.
+- `-p, --path <dir>` — `add` (and `list` / `diff`, to find them again): put `registry:ui` files in this project-relative directory instead of the `ui` alias.
+- `--output <dir>` — `build`: output directory (default `public/r`).
+- `--registry-version <version-or-range>` — the default registry version (`1.1.0`, `^1.1`); default: `sinwan-ui.json` `"registryVersion"`, else the newest version this CLI supports (llms.registries.txt).
+- `--registry <url-or-dir>` — another registry: a base URL or a local directory holding `index.json` and `<name>.json`.
+- `--ref <tag-or-branch>` — read the default registry at a Git ref (`main`) instead of a released version; not with `--registry` or `--registry-version`.
+- Environment: `SINWAN_UI_REGISTRY_ROOT` — a mirror of the default registry (URL or directory).
+- `--dry-run` — print the planned writes and install commands; change nothing.
+- `-h, --help`; `-v, --version` — prints the CLI version.
+
+Exit codes: 0 on success; 1 on an error (printed as `sinwan-ui: <message>` on stderr, without a stack trace), on a cancelled prompt (`Cancelled.`), and from `diff` when something differs. An error that is not an expected one is printed as `sinwan-ui: unexpected error: <message>`.
+
+## How it works
+
+`bin.ts` calls `run(argv, io)` (`index.ts`), which parses the options strictly (`node:util` `parseArgs`: an unknown option is an error), picks the command and gives it a context: the project directory, the registry source, and the side effects (`fetch`, the package-manager runner, prompts, spinners, colours). Prompts (`@clack/prompts`) and spinners run only when stdin and stdout are terminals; otherwise, and with `--yes`, the CLI behaves as if every question got its default answer. Colours turn off with `NO_COLOR` or a non-terminal output (kolorist). `--dry-run` skips spinners so its output reads as a plan. An unknown command or item name suggests close matches (edit distance).
+
+## Examples
+
+```sh
+# project: empty
+$ bunx sinwan-ui --version
+1.1.0
+$ bunx sinwan-ui frobnicate
+sinwan-ui: Unknown command "frobnicate". Run "sinwan-ui --help" for usage.
+(exit code 1)
+$ bunx sinwan-ui add --colour red
+sinwan-ui: Unknown option '--colour'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--colour"
+Run "sinwan-ui --help" for usage.
+(exit code 1)
+```
+
+```sh
+# Preview: nothing is written and nothing is installed.
+$ bunx sinwan-ui init --defaults --dry-run
+Would create sinwan-ui.json:
+Would create src/lib/utils.ts
+Would create src/styles/global.css
+Would replace @import "tailwindcss" in src/index.css with @import "./styles/global.css";
+Would run: bun add sinwan-ui-core@^2.0.0 clsx@^2.1.1 tailwind-merge@^3.7.3 tw-animate-css@^1.4.0
+$ ls
+package.json
+src
+tsconfig.json
+```
+
+## Pitfalls
+
+- Agents and CI have no terminal: nothing is asked, and a local file that differs from the registry is kept (printed as `Skipped … (differs from the registry; pass --overwrite to replace it)`), exit code 0. Read the output, or run with `--dry-run` first.
+- `add` without items needs a terminal (it opens a picker); give item names or `--all`.
+- Options are checked, not their pairing with a command: `--output` on `add` is accepted and ignored.
+- `--ref` and `--registry` cannot be combined (`--ref only applies to the default registry`), nor `--registry-version` with either.
+- Registry commands (`init`, `add`, `list`, `search`, `view`, `diff`) first read the registry's `versions.json`; offline they fall back to the tag of the CLI's own version, with a warning.
+- The help text's last line is the URL of these docs for the running version (unpkg).
+
+## Related
+
+- llms.init.txt, llms.add.txt, llms.registries.txt
+- llms.config.txt — `sinwan-ui.json`

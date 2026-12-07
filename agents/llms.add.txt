@@ -1,0 +1,93 @@
+# sinwan-ui — add
+
+> Sources: src/commands/add.ts, src/commands/install-items.ts, src/write-files.ts, src/rewrite-imports.ts, src/install.ts, src/css-vars.ts, src/fs-utils.ts · Command: `sinwan-ui add [items...]`
+
+## Purpose
+
+Copies registry items into the app: each item's files with their imports rewritten to your aliases, the items they depend on (first), the npm packages they import, and their CSS variables. Also how an update is taken: run `add` again.
+
+## Usage
+
+`sinwan-ui add <items...> | --all [--overwrite] [--yes] [--dry-run] [-p, --path <dir>] [--cwd <dir>] [--registry <url-or-dir> | --ref <tag>]`
+
+- Items: names (`button`), `@namespace/name`, item URLs, or `./path/item.json` (llms.registries.txt); with none, a terminal shows a multi-select (installed ones marked); `--all` adds every item of the default registry. Unknown names stop with close matches (`Did you mean: …`).
+- Needs `sinwan-ui.json` (run `sinwan-ui init`).
+- Where files go, by file `type`: `registry:ui` → the `ui` alias directory (or `--path <dir>`), `registry:lib` → `lib` (and `utils.ts` → the `utils` alias module), `registry:hook` → `hooks`, `registry:block` and others → `components`, `registry:style` → `tailwind.css`, `registry:file` → its project-relative `target`. A file's `path` keeps its folders (`select/select.tsx` → `src/components/ui/select/select.tsx`). Every destination must stay inside its directory; a registry file that escapes is refused.
+- Each component's agent doc is copied next to it (`llms.<item>.txt`); read it before using the component.
+- A file that exists:
+  - identical → nothing printed;
+  - different → kept (`Skipped … (differs from the registry; pass --overwrite to replace it)`), or replaced with `--overwrite`; in a terminal without `--yes` it asks (keep / overwrite / show the diff).
+- npm packages: the items' `dependencies` (and `devDependencies`, installed with `-D`) that `package.json` does not declare yet, plus **upgrades** of declared packages whose version does not satisfy an item's range (`Upgrading sinwan-ui-core ^1.0.0 → ^2.0.0 (required by dropdown-menu)`, installed in the field they are declared in), with one command per kind (`bun add …`). The installed version (`node_modules/<name>/package.json`) decides; without one, only a declared range that cannot reach the required one (another major, another minor on 0.x) is upgraded; ranges like `latest` or `workspace:*` are left alone.
+- After installing, unmet non-optional peer dependencies of every package the command requires (the items' packages, and `sinwan-ui-core` for `init`) are reported on stderr with the command to fix them (`warning: sinwan-ui-core 2.0.0 needs sinwan@">=2.6.1 <3.0.0" (found 2.5.4). Run: bun add "sinwan@>=2.6.1 <3.0.0"`).
+- Items with a `docs` note print it after everything else (`<item>: <note>`), also with `--dry-run`.
+- `cssVars` of an item are merged into `tailwind.css` (`light` → `:root`, `dark` → `.dark`, `theme` → `@theme inline`, any other key as a selector): missing variables are added, existing values change only with `--overwrite`.
+
+## How it works
+
+`planInstall` resolves the requested items and their `registryDependencies` (deduplicated, dependencies first, fetched in parallel), then prepares every file: `rewriteImports` maps the canonical prefixes `@/components/ui`, `@/components`, `@/lib/utils`, `@/lib`, `@/hooks` (on a path-segment boundary) in `from "…"`, `import "…"` and `import("…")` to `sinwan-ui.json` aliases; `"tsx": false` converts TypeScript (llms.javascript.txt). Each destination is compared with the file on disk (create / identical / conflict) before anything is written. Then `writePlannedFiles`, the CSS variable merge, and the package install run in that order. Nothing is written when any item fails to load or validate.
+
+## Examples
+
+```sh
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add select
+Items: utils, icons, select
+Created src/lib/icons.tsx
+Created src/components/ui/select/select.tsx
+Created src/components/ui/select/useSelect.ts
+Created src/components/ui/select/llms.select.txt
+Running: bun add lucide@^0.544.0
+$ head -n 3 src/components/ui/select/select.tsx
+/** Agent docs: llms.select.txt (next to this file). */
+```
+
+```sh
+# Edited copies are kept unless --overwrite.
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add badge
+Created src/components/ui/badge.tsx
+$ echo "// my change" >> src/components/ui/badge.tsx
+$ bunx sinwan-ui add badge
+Skipped src/components/ui/badge.tsx (differs from the registry; pass --overwrite to replace it)
+No new npm packages to install.
+$ bunx sinwan-ui add badge --overwrite --dry-run
+Would overwrite src/components/ui/badge.tsx (differs from the registry)
+$ bunx sinwan-ui add badge --overwrite
+Overwrote src/components/ui/badge.tsx
+```
+
+```sh
+# A declared package that is too old is upgraded for the items that need it.
+$ bunx sinwan-ui init --defaults --yes
+$ bun add sinwan-ui-core@^1.4.0
+$ bunx sinwan-ui add dropdown-menu
+Items: utils, icons, dropdown-menu
+Upgrading sinwan-ui-core ^1.4.0 → ^2.0.0 (required by dropdown-menu)
+Running: bun add lucide@^0.544.0 sinwan-ui-core@^2.0.0
+```
+
+```sh
+# --path puts registry:ui files elsewhere (pass it again to list and diff).
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add kbd --path src/shared/ui
+Created src/shared/ui/kbd.tsx
+$ bunx sinwan-ui diff kbd --path src/shared/ui
+kbd matches the registry.
+```
+
+## Pitfalls
+
+- A skipped file keeps your version while its sibling files may be new: after an update with skips, run `sinwan-ui diff <item>` and merge by hand.
+- `--overwrite` replaces the whole file; with local edits (translations, RTL fixes), take the changes as a patch from `sinwan-ui diff <item>` instead.
+- Without a terminal there is no question: conflicts are skipped and the exit code is still 0.
+- `--path` is not remembered: `list` and `diff` look in the `ui` alias directory unless given the same `--path`.
+- `sinwan` and `tailwindcss` are the app's own: the registry does not record them from imports. A registry can still declare a minimum by hand, which is then installed or upgraded like any package (sinwan-ui-registry 1.1.1 declares `sinwan@^2.6.2` on `utils`, so `init` and every `add` bring an older sinwan up to 2.6.2). Otherwise their versions are only checked through the peer dependencies of the packages that need them (warnings).
+- Peer warnings need `node_modules`: with `--dry-run`, or when the package manager failed, there is nothing to check.
+- Before sinwan-ui 1.1.0: a declared package was never upgraded, whatever its version (an app on `sinwan-ui-core@^1.0.0` stayed there), peers were not checked, and item `docs` notes were not printed.
+
+## Related
+
+- llms.diff.txt — compare before updating
+- llms.registries.txt — item references and the item format
+- llms.javascript.txt — JavaScript copies
+- llms.config.txt — aliases and `tailwind.css`

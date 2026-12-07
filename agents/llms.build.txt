@@ -1,0 +1,95 @@
+# sinwan-ui — build
+
+> Sources: src/commands/build.ts, src/build/build.ts, src/build/errors.ts, src/build/load.ts, src/build/manifest.ts, src/build/output.ts, src/build/resolve.ts, src/build/scan-css.ts, src/build/scan-module.ts · Command: `sinwan-ui build [registry.json]`
+
+## Purpose
+
+Publishes your own components as a registry: from a `registry.json` manifest and the source files next to it, `build` writes `index.json`, one `<name>.json` per item (the format `add` reads) and `versions.json` (the released versions), recording each item's npm and registry dependencies from its imports. sinwan-ui-registry itself is built this way (`bun run registry:build`).
+
+## Usage
+
+`sinwan-ui build [registry.json] [--output <dir>] [--dry-run] [--cwd <dir>]` — the manifest defaults to `registry.json`, the output to `public/r` (both relative to the project directory). A `package.json` next to the manifest is required: its `version` becomes the registry version and its `dependencies` / `peerDependencies` / `devDependencies` give the version ranges.
+
+```json
+{
+  "name": "acme",
+  "homepage": "https://acme.example",
+  "cli": ">=1.1.0 <2.0.0",
+  "aliasRoots": { "components": "src/components", "ui": "src/components/ui", "lib": "src/lib", "hooks": "src/hooks" },
+  "items": [
+    {
+      "name": "stat",
+      "type": "registry:ui",
+      "title": "Stat",
+      "description": "A labelled number.",
+      "files": [{ "path": "src/components/ui/stat.tsx", "type": "registry:ui" }],
+      "dependencies": [],
+      "registryDependencies": [],
+      "cssVars": { "light": { "stat-accent": "oklch(0.6 0.2 250)" } }
+    }
+  ]
+}
+```
+
+- `cli` (optional): the sinwan-ui versions that can install this registry version (a semver range); copied to `index.json` and `versions.json`. A CLI outside it refuses the registry with a hint to update.
+- `aliasRoots`: the directories behind the canonical aliases (`@/components`, `@/components/ui`, `@/lib`, `@/hooks`). A file must lie under the root of its type (`registry:ui` → `ui`, `lib` → `lib`, `hook` → `hooks`, `block` and others → `components`); its emitted `path` is relative to that root. `registry:style` files keep their base name; `registry:file` needs a `target` (the project-relative destination in the app).
+- Items: `name` (`[a-z0-9][a-z0-9-]*`, the rule `add` uses; unique, not `index`), `type`, `description`, `files` (each file in one item only), optional `title`, `dependencies` / `devDependencies` / `registryDependencies` (added to the detected ones), `cssVars`, `docs`.
+- Imports in the sources: other items by **relative path** (`../../lib/cx`) — `build` rewrites them to the canonical alias (`@/lib/cx`) and records the owning item as a registry dependency; a file of the same item stays internal. npm imports must be declared in `package.json` and are recorded as `name@range`; `sinwan` and `tailwindcss` are the app's and never recorded. `@/…` imports, absolute paths, files of no item, undeclared packages, dependency cycles and dependencies on unknown items are errors.
+- CSS: `@import` lines are scanned the same way; `@source` lines are removed from `registry:style` stylesheets (the app's Tailwind scans its own `src/`).
+
+## How it works
+
+`parseRegistryManifest` and `parsePackageInfo` validate the input (every problem is collected). Each file is read, its import specifiers found (a token scanner, cross-checked with Bun's import scanner), classified (`classifyImport`: internal, registry, npm, ignored, error) and rewritten in place; then the dependency graph is checked. Any problem stops the build with the full list (`… has N problem(s):`). `versions.json` keeps the earlier file's entries (same registry `name`) and adds or replaces this version (`{ version, cli? }`), newest first, `latest` = the newest stable one. The output is written in one pass; item files of an earlier build that no longer exist are removed (only files that hold a registry item — other JSON in the directory is left alone).
+
+## Examples
+
+```sh
+# project: my-registry
+$ bunx sinwan-ui build --dry-run
+would write public/r/index.json
+would write public/r/cx.json
+would write public/r/stat.json
+would write public/r/versions.json
+Dry run: would write 2 items (2 files), index.json and versions.json (0.3.0) to public/r and remove 0 stale file(s).
+$ bunx sinwan-ui build
+Built 2 items (2 files), index.json and versions.json (0.3.0) into public/r; removed 0 stale file(s).
+$ cat public/r/versions.json
+  "latest": "0.3.0",
+$ grep -A 3 '"registryDependencies"' public/r/stat.json
+  "registryDependencies": [
+    "cx"
+  ],
+$ grep -o 'import { cx } from [^;]*' public/r/stat.json
+import { cx } from \"@/lib/cx\"
+$ grep -A 2 '"dependencies"' public/r/cx.json
+  "dependencies": [
+    "clsx@^2.1.1"
+  ],
+```
+
+```sh
+# project: my-registry
+# Problems are listed together.
+$ printf 'import { z } from "zod";\nimport { cx } from "@/lib/cx";\nexport const bad = 1;\n' > src/components/ui/stat.tsx
+$ bunx sinwan-ui build
+sinwan-ui: registry.json has 2 problem(s):
+  - src/components/ui/stat.tsx imports "zod": package "zod" is not declared in package.json
+  - src/components/ui/stat.tsx imports "@/lib/cx": registry source must import other items by relative path
+(exit code 1)
+```
+
+Then, from an app: `bunx sinwan-ui add stat --registry https://acme.example/r` (or `"registries": { "@acme": "https://acme.example/r/{name}.json" }` and `add @acme/stat`, llms.registries.txt).
+
+## Pitfalls
+
+- Write imports between items as relative paths in your sources (they must work in your own repo); `build` does the alias rewrite.
+- A file listed by two items is an error; split shared code into its own item and depend on it.
+- The registry `version` comes from `package.json`, not the manifest. A release: bump it, build, commit, tag `v<version>`; the committed `public/r/versions.json` on the default branch is what CLIs read, so push it with the tag.
+- Keep `public/r/versions.json` in the repository: the next build adds to it (a deleted file restarts the list with only the current version).
+- `docs` is printed by `add` after the item is installed: keep it to a line or two.
+- Before sinwan-ui 1.1.0: `build` accepted names starting with `-`, which `add` cannot use.
+
+## Related
+
+- llms.registries.txt — the item format and how apps reference your registry
+- llms.add.txt — how the output is installed

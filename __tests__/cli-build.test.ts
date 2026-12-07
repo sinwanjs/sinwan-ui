@@ -457,7 +457,7 @@ describe("buildRegistry", () => {
       ),
     );
     expect(problems.slice(0, 4)).toEqual([
-      'item name "Bad_Name" must match ^[a-z0-9-]+$',
+      'item name "Bad_Name" must match ^[a-z0-9][a-z0-9-]*$',
       'item name "index" is reserved for the registry index',
       'item name "c" is used by more than one item',
       'src/lib/shared.ts is listed by both "b" and "c"',
@@ -645,7 +645,7 @@ describe("sinwan-ui build", () => {
     const result = await cli(registry.dir, ["build"]);
     expect(result).toEqual({
       code: 0,
-      out: "Built 7 items (10 files) and index.json into public/r; removed 0 stale file(s).\n",
+      out: "Built 7 items (10 files), index.json and versions.json (1.2.3) into public/r; removed 0 stale file(s).\n",
       err: "",
     });
     expect(await registry.list("public/r")).toEqual([
@@ -657,7 +657,13 @@ describe("sinwan-ui build", () => {
       "style.json",
       "use-mobile.json",
       "utils.json",
+      "versions.json",
     ]);
+    expect(JSON.parse(await registry.read("public/r/versions.json"))).toEqual({
+      name: "fixture",
+      latest: "1.2.3",
+      versions: [{ version: "1.2.3" }],
+    });
     const button: unknown = JSON.parse(await registry.read("public/r/button.json"));
     expect(button).toEqual(itemNamed(await build(SAMPLE_ITEMS, SAMPLE_SOURCES), "button"));
   });
@@ -681,8 +687,9 @@ describe("sinwan-ui build", () => {
         `<dim>would write</dim> ${join(out.dir, "index.json")}`,
         `<dim>would write</dim> ${join(out.dir, "spinner.json")}`,
         `<dim>would write</dim> ${join(out.dir, "utils.json")}`,
+        `<dim>would write</dim> ${join(out.dir, "versions.json")}`,
         `<dim>would remove</dim> ${join(out.dir, "old.json")}`,
-        `<warn>Dry run:</warn> would write 2 items (2 files) and index.json to ${out.dir} and remove 1 stale file(s).`,
+        `<warn>Dry run:</warn> would write 2 items (2 files), index.json and versions.json (1.2.3) to ${out.dir} and remove 1 stale file(s).`,
         ``,
       ].join("\n"),
     );
@@ -690,12 +697,12 @@ describe("sinwan-ui build", () => {
 
     const real = await cli("/", ["build", "registry/registry.json", "--output", "out", "--cwd", root.dir]);
     expect(real.err).toBe("");
-    expect(real.out).toBe("Built 2 items (2 files) and index.json into out; removed 0 stale file(s).\n");
+    expect(real.out).toBe("Built 2 items (2 files), index.json and versions.json (1.2.3) into out; removed 0 stale file(s).\n");
     const again = await cli(root.dir, ["build", "registry/registry.json", "--output", out.dir], TAGGED_COLORS);
     expect(again.out).toBe(
-      `<dim>removed</dim> ${join(out.dir, "old.json")}\n<success>Built</success> 2 items (2 files) and index.json into ${out.dir}; removed 1 stale file(s).\n`,
+      `<dim>removed</dim> ${join(out.dir, "old.json")}\n<success>Built</success> 2 items (2 files), index.json and versions.json (1.2.3) into ${out.dir}; removed 1 stale file(s).\n`,
     );
-    expect(await out.list(".")).toEqual(["index.json", "spinner.json", "utils.json"]);
+    expect(await out.list(".")).toEqual(["index.json", "spinner.json", "utils.json", "versions.json"]);
   });
 
   test("reports argument and build errors", async () => {

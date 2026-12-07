@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { CliError, errorMessage } from "./errors";
 import { isRegistryIndex, type RegistryIndex } from "./registry/schema";
-import { DEFAULT_REGISTRY_REF, defaultRegistryUrl } from "./version";
+import type { RegistryChoice } from "./registry-version";
+import { CLI_VERSION, DEFAULT_REGISTRY_REF, defaultRegistryUrl } from "./version";
 
 export type FetchLike = (url: string) => Promise<Response>;
 
@@ -15,6 +16,8 @@ export interface RegistrySource {
   getIndex(): Promise<RegistryIndex>;
   /** Reads and parses JSON from an http(s) URL or a local file. */
   readJson(location: string): Promise<unknown>;
+  /** How the default registry's version was chosen; absent with `--registry` and `--ref`. */
+  readonly choice?: RegistryChoice;
 }
 
 export interface RegistrySourceOptions {
@@ -23,6 +26,10 @@ export interface RegistrySourceOptions {
   /** Directory relative local registry paths are resolved against. */
   cwd: string;
   fetch: FetchLike;
+  /** The default registry's resolved version (`resolveRegistryVersion`), used without `--registry` and `--ref`. */
+  choice?: RegistryChoice;
+  /** This CLI's version, checked against the index's `cli` range; defaults to the package version. */
+  cliVersion?: string;
 }
 
 const GIT_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
@@ -73,6 +80,7 @@ function resolveLocation(options: RegistrySourceOptions): string {
       ? options.registry.replace(/\/+$/, "")
       : resolve(options.cwd, options.registry);
   }
+  if (options.ref === undefined && options.choice) return options.choice.location;
   const ref = options.ref ?? DEFAULT_REGISTRY_REF;
   if (!GIT_REF.test(ref) || ref.includes("..")) {
     throw new CliError(`Invalid --ref "${ref}": expected a Git tag or branch name.`);
@@ -94,6 +102,12 @@ export function createRegistrySource(options: RegistrySourceOptions): RegistrySo
     const from = registryFile(location, "index.json");
     const value = await readJson(from);
     if (!isRegistryIndex(value)) throw new CliError(`Invalid registry index at ${from}.`);
+    const cliVersion = options.cliVersion ?? CLI_VERSION;
+    if (value.cli !== undefined && !Bun.semver.satisfies(cliVersion, value.cli)) {
+      throw new CliError(
+        `Registry ${value.name} ${value.version} needs sinwan-ui ${value.cli} (this is ${cliVersion}). Run "bunx sinwan-ui@latest", or pick an older registry with --registry-version.`,
+      );
+    }
     return value;
   };
   return {
@@ -104,5 +118,6 @@ export function createRegistrySource(options: RegistrySourceOptions): RegistrySo
       return index;
     },
     readJson,
+    ...(options.ref === undefined && options.registry === undefined && options.choice ? { choice: options.choice } : {}),
   };
 }

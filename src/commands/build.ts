@@ -1,7 +1,8 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { buildRegistry } from "../build/build";
 import { loadRegistryInput } from "../build/load";
-import { serializeRegistry, writeRegistryOutput } from "../build/output";
+import { serializeRegistry, serializeVersions, writeRegistryOutput } from "../build/output";
+import { VERSIONS_FILE } from "../version";
 import { CliError } from "../errors";
 import type { CommandContext } from "./context";
 
@@ -25,9 +26,11 @@ export async function buildCommand(context: CommandContext): Promise<number> {
   const shown = (path: string): string => displayPath(projectDir, path);
 
   const build = await buildRegistry(await loadRegistryInput(manifestPath, shown(manifestPath)));
-  const { written, removed } = await writeRegistryOutput(outDir, serializeRegistry(build), options.dryRun);
+  const outputs = serializeRegistry(build);
+  outputs.set(VERSIONS_FILE, await serializeVersions(outDir, build.index));
+  const { written, removed } = await writeRegistryOutput(outDir, outputs, options.dryRun);
   const fileCount = build.items.reduce((count, item) => count + item.files.length, 0);
-  const built = `${build.items.length} items (${fileCount} files) and index.json`;
+  const built = `${build.items.length} items (${fileCount} files), index.json and ${VERSIONS_FILE} (${build.index.version})`;
 
   if (options.dryRun) {
     for (const path of written) io.stdout(`${colors.dim("would write")} ${shown(path)}\n`);

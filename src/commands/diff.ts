@@ -7,7 +7,7 @@ import type { CommandContext } from "./context";
 import { installTargets } from "./install-items";
 import { installedItems, withCssVars } from "./installed";
 import { fetchItem } from "./items";
-import { fetchIndex } from "./progress";
+import { fetchIndex, registryUpdateNote } from "./progress";
 
 async function diffItem(
   context: CommandContext,
@@ -49,7 +49,9 @@ async function diffInstalled(context: CommandContext, config: SinwanUiConfig, ta
     return 0;
   }
   const changed = installed.flatMap(({ item, files }) => {
-    const differing = files.filter((file) => file.status === "conflict").map((file) => file.display);
+    const differing = files.flatMap((file) =>
+      file.status === "conflict" ? [file.display] : file.local === null ? [`${file.display} (missing)`] : [],
+    );
     return differing.length > 0 ? [`  ${colors.warn(item.name)}: ${differing.join(", ")}`] : [];
   });
   if (changed.length === 0) {
@@ -73,7 +75,8 @@ export async function diffCommand(context: CommandContext): Promise<number> {
   if (extra.length > 0) throw new CliError("Usage: sinwan-ui diff [item]");
   const config = await requireConfig(context.projectDir);
   const targets = installTargets(context, await loadProjectPaths(context.projectDir, config));
-  return input === undefined
-    ? diffInstalled(context, config, targets)
-    : diffItem(context, config, targets, input);
+  const code =
+    input === undefined ? await diffInstalled(context, config, targets) : await diffItem(context, config, targets, input);
+  context.io.stdout(registryUpdateNote(context));
+  return code;
 }

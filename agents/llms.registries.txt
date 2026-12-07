@@ -1,0 +1,100 @@
+# sinwan-ui — registries
+
+> Sources: src/registry-source.ts, src/registry-version.ts, src/item-ref.ts, src/resolve.ts, src/commands/items.ts, src/registry/schema.ts · Options: `--registry-version`, `--registry`, `--ref`; config: `registryVersion`, `registries`; env: `SINWAN_UI_REGISTRY_ROOT`
+
+## Purpose
+
+Where items come from and how they are named: the default registry (sinwan-ui-registry on GitHub) and which of its versions is used, another registry or a local build (`--registry`), a branch (`--ref`), extra registries by namespace (`@acme/stat`), single item URLs and JSON files — and the registry formats they all share.
+
+## Usage
+
+Item references (`add`, `view`, `diff`):
+
+| Written | Means |
+| --- | --- |
+| `button` | `<default registry>/button.json`, checked against its `index.json` |
+| `@acme/stat` | `sinwan-ui.json` `registries["@acme"]` with `{name}` = `stat` |
+| `https://example.com/r/stat.json` | that URL |
+| `./items/stat.json`, `../x.json`, `/abs/x.json`, `*.json` | that file (relative to the shell's directory) |
+
+Names match `[a-z0-9][a-z0-9-]*`. An item's `registryDependencies` are resolved from the item itself: a bare name means a sibling in the same registry (same URL directory or folder), so an item fetched by URL or file brings its dependencies from next to it; a full URL or `@namespace/name` works anywhere.
+
+**The default registry is versioned on its own** (it does not follow the CLI's version). Its released versions are listed in `https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/main/public/r/versions.json`, each with the CLI versions that can install it; version `X` is read from tag `vX` (`…/vX/public/r`). The version is chosen in this order:
+
+1. `--registry-version <version-or-range>` (`1.1.0`, `v1.1.0`, `^1.1`) — for this command;
+2. `"registryVersion"` in `sinwan-ui.json` (`init` writes the version it used, so the project keeps installing the same components);
+3. otherwise the newest stable version this CLI supports.
+
+The newest version matching the request that this CLI supports is used; none matching, or none supported, is an error naming the available versions or the CLI to install (`bunx sinwan-ui@latest`). When `versions.json` cannot be read, an exact requested version is used as is, a range is an error, and without a request the CLI uses the tag matching its own version (`v<CLI version>`) with a warning. `list` and `diff` say when a newer supported version exists than the project's `registryVersion`.
+
+- `--ref <tag-or-branch>`: read the default registry at that Git ref instead (`--ref main` for unreleased components); no version choice, no `versions.json`.
+- `--registry <url-or-dir>`: another base URL or a local directory with `index.json` and `<name>.json` (for example `../sinwan-ui-registry/public/r` while developing components). It replaces the default registry for bare names; not combinable with `--ref` or `--registry-version`.
+- `SINWAN_UI_REGISTRY_ROOT=<url-or-dir>`: a mirror of the default registry's Git refs (`<root>/main/public/r/versions.json`, `<root>/v<version>/public/r`), for networks that cannot reach GitHub.
+- Every registry's `index.json` may declare `"cli": "<range>"`: a CLI outside it stops with `Registry <name> <version> needs sinwan-ui <range> (this is <version>). Run "bunx sinwan-ui@latest", or pick an older registry with --registry-version.`
+- Namespaces in `sinwan-ui.json`:
+
+```json
+{ "registries": { "@acme": "https://ui.acme.example/r/{name}.json", "@local": "./registry/public/r/{name}.json" } }
+```
+
+Item JSON (`registry-item.schema.json`; `sinwan-ui build` writes it, llms.build.txt): `name`, `type` (`registry:ui` | `lib` | `hook` | `style` | `block` | `file`), `title?`, `description`, `dependencies` (npm specifiers with ranges, `"echarts@^6.1.0"`), `devDependencies`, `registryDependencies`, `files: [{ path, type, content, target? }]` (`target` required for `registry:file`), `cssVars?: { light | dark | theme | <selector>: { name: value } }`, `docs?` (a note `add` prints after installing). Index (`index.json`): `name`, `homepage?`, `version`, `cli?` (a semver range of sinwan-ui versions), `items` (name, type, title, description, registryDependencies per item). Versions (`versions.json`, written by `sinwan-ui build`): `name`, `latest` (newest stable), `versions: [{ version, cli? }]` newest first.
+
+## How it works
+
+Before a registry command runs, `resolveRegistryVersion` reads `versions.json` once and picks the version (`RegistryChoice`: version, location, how it was chosen, a newer supported version); `build` and `help` never resolve one. With `strict: true` an unreadable `versions.json` is an error instead of the fallback tag: the CLI's release check (`bun run check:registry`, run by the release workflow) uses it to require a published registry version this CLI installs. `createRegistrySource` then uses that location (or `--registry`/`--ref`) and reads JSON from http(s) (`fetch`) or the file system; `index.json` is fetched once per command and its `cli` range checked. `parseItemRef` turns each reference into a location plus a scope for its own dependencies. `resolveItems` fetches the requested items and, transitively, their `registryDependencies`, deduplicated by location, dependencies before dependents, tolerating cycles; every fetched item is validated (`isRegistryItem`) and must carry the expected `name`. Default-registry names (requested or depended on) must be in its index.
+
+## Examples
+
+```sh
+# An item JSON file and its sibling dependency.
+$ mkdir -p acme
+$ printf '%s\n' '{"name":"cx","type":"registry:lib","description":"Class helper.","dependencies":[],"devDependencies":[],"registryDependencies":[],"files":[{"path":"cx.ts","type":"registry:lib","content":"export const cx = (...v: string[]) => v.join(\" \");\n"}]}' > acme/cx.json
+$ printf '%s\n' '{"name":"stat","type":"registry:ui","description":"A number.","dependencies":[],"devDependencies":[],"registryDependencies":["cx"],"files":[{"path":"stat.tsx","type":"registry:ui","content":"import { cx } from \"@/lib/cx\";\nexport const Stat = (p: { n: number }) => <b class={cx(\"text-2xl\")}>{p.n}</b>;\n"}]}' > acme/stat.json
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add ./acme/stat.json
+Items: cx, stat
+Created src/lib/cx.ts
+Created src/components/ui/stat.tsx
+$ bunx sinwan-ui add @acme/stat
+sinwan-ui: Unknown registry "@acme" in "@acme/stat". No registries are configured; add "registries": { "@acme": "https://…/{name}.json" } to sinwan-ui.json.
+(exit code 1)
+$ bunx sinwan-ui view buton
+sinwan-ui: Unknown item "buton". Did you mean: button? Run "sinwan-ui list" to see all items.
+(exit code 1)
+$ bunx sinwan-ui list --ref main --registry ./acme
+sinwan-ui: --ref only applies to the default registry; remove it when using --registry.
+(exit code 1)
+```
+
+```sh
+# Registry versions: init pins the newest; a project or a command can choose another.
+$ bunx sinwan-ui init --defaults --yes
+$ grep registryVersion sinwan-ui.json
+  "registryVersion": "1.1.1",
+$ bunx sinwan-ui search badge --registry-version 1.0.0
+1 item matches "badge"
+$ bunx sinwan-ui view badge --registry-version 9
+sinwan-ui: No registry version matches "9" (--registry-version). Available: 1.1.1, 1.1.0, 1.0.0.
+(exit code 1)
+$ sed -i.bak 's/"registryVersion": "1.1.1"/"registryVersion": "1.0.0"/' sinwan-ui.json && rm sinwan-ui.json.bak
+$ bunx sinwan-ui list
+sinwan-ui 1.0.0 (https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/v1.0.0/public/r)
+Registry 1.1.1 is available (this project uses 1.0.0, from sinwan-ui.json "registryVersion"). Compare with "sinwan-ui diff --registry-version 1.1.1", then set "registryVersion": "1.1.1".
+```
+
+## Pitfalls
+
+- `docs` is a short note printed after the item is added (`<item>: <note>`); keep longer guidance in a doc file of the item.
+- Before sinwan-ui 1.1.0: `docs` was validated and built but never printed.
+- `--registry` with a local directory must contain `index.json` (as `sinwan-ui build` writes) for bare names; single files can be added by path without an index.
+- A remote item cannot reach your disk: a relative `./x.json` dependency of an item fetched by URL resolves against that URL.
+- Network or HTTP errors stop the command with the URL and a hint to pass `--registry`.
+- A pinned `registryVersion` is not moved by anything: to take a new registry version, compare (`sinwan-ui diff --registry-version <new>`), apply the changes (`add <item>`, with `--registry-version <new>` or after editing the pin), then set the pin.
+- An old CLI can only use registry versions whose `cli` range includes it; `bunx sinwan-ui@latest` always gets the newest.
+- Before sinwan-ui 1.1.0: the CLI read registry tag `v<CLI version>` only (registry and CLI shared one version number); `--registry-version`, `registryVersion` and `versions.json` did not exist.
+
+## Related
+
+- llms.add.txt — what happens with the resolved items
+- llms.build.txt — producing a registry
+- llms.config.txt — `registries`

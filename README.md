@@ -29,7 +29,11 @@ bunx sinwan-ui add --all           # every item
 | `diff [item]` | Without an item: installed items that differ upstream. With an item: a unified diff (exit code 1 when it differs) |
 | `build [registry.json] [--output <dir>]` | Builds `public/r/*.json` and `index.json` from a `registry.json` manifest, for your own registry |
 
-Run `bunx sinwan-ui --help` for every flag, including `--cwd`, `--registry <url-or-dir>` and `--ref <tag-or-branch>`.
+Run `bunx sinwan-ui --help` for every flag, including `--cwd`, `--registry-version <version>`, `--registry <url-or-dir>` and `--ref <tag-or-branch>`.
+
+## Registry versions
+
+The default registry ([sinwan-ui-registry](https://github.com/sinwanjs/sinwan-ui-registry)) is versioned on its own and lists its releases in `versions.json`. Each command uses `--registry-version <version-or-range>`, else `"registryVersion"` in `sinwan-ui.json` (written by `init`), else the newest registry version this CLI supports. `list` and `diff` tell you when a newer one is available; compare with `sinwan-ui diff --registry-version <new>`, then move the pin. `SINWAN_UI_REGISTRY_ROOT` points the CLI at a mirror of the registry.
 
 ## `sinwan-ui.json`
 
@@ -46,6 +50,7 @@ Run `bunx sinwan-ui --help` for every flag, including `--cwd`, `--registry <url-
     "hooks": "@/hooks"
   },
   "registries": { "@acme": "https://acme.dev/r/{name}.json" },
+  "registryVersion": "1.1.0",
   "packageManager": "bun"
 }
 ```

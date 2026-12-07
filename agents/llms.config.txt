@@ -1,0 +1,80 @@
+# sinwan-ui — config
+
+> Sources: src/config.ts · File: `sinwan-ui.json` (project root)
+
+## Purpose
+
+`sinwan-ui.json` tells the CLI where copied files go and how they import each other: the import aliases, the theme stylesheet, TypeScript or JavaScript, extra registries, and the package manager. `init` writes it; `add`, `list`, `diff` and `view` read it.
+
+## Usage
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/main/schema.json",
+  "tsx": true,
+  "tailwind": { "css": "src/styles/global.css" },
+  "aliases": {
+    "components": "@/components",
+    "ui": "@/components/ui",
+    "lib": "@/lib",
+    "utils": "@/lib/utils",
+    "hooks": "@/hooks"
+  },
+  "registries": {},
+  "registryVersion": "1.1.0",
+  "packageManager": "bun"
+}
+```
+
+- `tsx` (required): `true` copies the TypeScript sources; `false` converts them to `.jsx`/`.js` (llms.javascript.txt).
+- `tailwind.css` (required): project-relative path of the theme stylesheet the `style` item is written to (default `src/styles/global.css`). Keep it a file of its own: the app's entry stylesheet imports it (llms.init.txt).
+- `aliases` (all five required): the import prefixes copied files use. `components` (blocks), `ui` (`registry:ui` files), `lib` (`registry:lib`), `utils` (the `cn` helper module, `@/lib/utils`), `hooks` (`registry:hook`). Each must resolve through `compilerOptions.paths` in `tsconfig.json` (or `jsconfig.json`, following relative `extends` and, when the root has no `paths`, its `references`), and inside the project.
+- `registries` (optional): `"@namespace": "<item URL or path template with {name}>"` — then `sinwan-ui add @namespace/item` (llms.registries.txt). A relative template is relative to the project.
+- `registryVersion` (optional): the default registry version (`"1.1.0"`) or range (`"^1.1"`) this project installs from. `init` writes the version it used; without it, every command uses the newest version the CLI supports. `--registry-version` overrides it for one command; `list` and `diff` mention a newer version (llms.registries.txt).
+- `packageManager` (required): `bun`, `npm`, `pnpm` or `yarn`; `init` detects it from the lockfile (`bun.lock`/`bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`, else `bun`). Installs run `bun add`, `npm install`, `pnpm add` or `yarn add` (`-D` for dev dependencies).
+- `$schema` (optional): editor validation.
+
+An invalid file stops every command that reads it with the list of problems; the older format (`"baseDir"`/`"css"`) asks you to run `sinwan-ui init`, which migrates it (default aliases, the same stylesheet, the same package manager).
+
+## How it works
+
+`readConfigState` reads the file as missing, legacy or current (validated field by field: `configProblems`). Commands that need it (`add`, `diff`) fail with `No sinwan-ui.json found … Run "sinwan-ui init" first.`; `list` and `view` work without it. The aliases are resolved to directories once per command (llms.init.txt, "How it works").
+
+## Examples
+
+```sh
+# Custom aliases: the tsconfig paths must map them.
+$ printf '{"tsx":true,"tailwind":{"css":"src/theme.css"},"aliases":{"components":"~/components","ui":"~/ui","lib":"~/lib","utils":"~/lib/utils","hooks":"~/hooks"},"packageManager":"bun"}\n' > sinwan-ui.json
+$ bunx sinwan-ui add badge
+sinwan-ui: Cannot resolve the "components" alias "~/components" from sinwan-ui.json: no compilerOptions.paths entry in tsconfig.json matches it. Add "@/*": ["./src/*"] to compilerOptions.paths, or run "sinwan-ui init".
+(exit code 1)
+$ printf '{"compilerOptions":{"paths":{"~/*":["./src/*"]}}}\n' > tsconfig.json
+$ bunx sinwan-ui add badge --dry-run
+Items: utils, badge
+Would create src/lib/utils.ts
+Would create src/ui/badge.tsx
+```
+
+```sh
+# An invalid file lists every problem.
+$ printf '{"tsx":"yes","aliases":{},"packageManager":"deno"}\n' > sinwan-ui.json
+$ bunx sinwan-ui diff
+sinwan-ui: Invalid sinwan-ui.json:
+  - "tsx" must be true or false
+  - "tailwind.css" must be a non-empty string
+  - "aliases.components" must be a non-empty string
+  - "packageManager" must be one of bun, npm, pnpm, yarn
+(exit code 1)
+```
+
+## Pitfalls
+
+- Vite does not read tsconfig `paths`: it needs the same alias in `resolve.alias` (`init` adds `"@"` for the default aliases; add custom ones yourself).
+- The canonical `@/…` prefixes are what registry files contain; changing `aliases` later does not rewrite files already copied.
+- `aliases.utils` names a module (`@/lib/utils` → `src/lib/utils.ts`), the others name directories.
+
+## Related
+
+- llms.init.txt — writes the file
+- llms.add.txt — where each file type goes
+- llms.registries.txt — `registries`

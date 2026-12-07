@@ -1,0 +1,97 @@
+# sinwan-ui — init
+
+> Sources: src/commands/init.ts, src/commands/path-alias.ts, src/commands/link-stylesheet.ts, src/project-paths.ts, src/tsconfig-paths.ts, src/tsconfig-edit.ts, src/vite-config-edit.ts, src/stylesheet-link.ts · Command: `sinwan-ui init`
+
+## Purpose
+
+Sets an app up for sinwan-ui components, once: `sinwan-ui.json`, the `@/*` path alias (tsconfig and Vite), the `utils` item (`cn`), the `style` item (the theme stylesheet) linked from the app's entry stylesheet, and the npm packages they need (`sinwan-ui-core`, `clsx`, `tailwind-merge`, `tw-animate-css`). Run again, it keeps the existing config and only adds what is missing.
+
+## Usage
+
+`sinwan-ui init [--defaults] [--yes] [--dry-run] [--overwrite] [--cwd <dir>] [--registry <url-or-dir> | --ref <tag>]`
+
+The app needs a `package.json` with `sinwan` and `tailwindcss` (Tailwind CSS v4; `init` warns when either is missing) and a `tsconfig.json` (or `jsconfig.json` for a JavaScript app).
+
+In a terminal, without `--defaults`, it asks for the theme stylesheet path (default `src/styles/global.css`), TypeScript or not (default: whether `tsconfig.json` exists; a project with only `jsconfig.json` is JavaScript), whether to customise the aliases, and before each edit of `tsconfig.json`, `vite.config.*` and the entry stylesheet.
+
+Steps, all planned (and the registry items fetched and validated) before the first write — so a refused theme path or an invalid item leaves the project untouched:
+
+1. **Config**: keeps a valid `sinwan-ui.json`; creates one (`packageManager` from the lockfile, `registryVersion` = the registry version this run uses, so later commands install the same components); migrates the old `"baseDir"/"css"` format (also pinning the version).
+2. **Path alias**: every alias must resolve through `compilerOptions.paths`. When the default `@/…` aliases do not, it adds `"@/*": ["./src/*"]` to the config that declares `paths` (or `tsconfig.json`/`jsconfig.json`, created when missing), with a minimal text edit that keeps comments. Custom aliases that do not resolve are an error. When `paths` are only inherited through `extends`, it prints what to add (adding `paths` would hide the inherited ones).
+3. **Vite** (it ignores tsconfig `paths`): the first `vite.config.{ts,js,mts,mjs}` gets one `resolve.alias` entry per alias prefix of `sinwan-ui.json` that it lacks (`"@"` for the defaults, `"~"` for `~/…`), pointing where the tsconfig `paths` point: `"@": fileURLToPath(new URL("./src", import.meta.url))`, or `"./app"` for `"@/*": ["./app/*"]` (and the `node:url` import). A config it cannot edit safely (several `defineConfig({`, an existing `resolve` key) gets the snippet printed instead.
+4. **Files**: `utils` → the `utils` alias module (`src/lib/utils.ts`), `style` → `tailwind.css`. The theme needs a file of its own: when `tailwind.css` is an existing stylesheet that is not a sinwan-ui theme (it lacks the theme's header comment, `sinwan-ui — global stylesheet`), `init` stops before writing anything and asks for another path. An edited sinwan-ui theme is kept (skipped) like any edited copy.
+5. **Theme link**: the first of `src/index.css`, `src/app.css`, `src/main.css`, `src/styles.css`, `src/global.css` that has `@import "tailwindcss";` gets that line replaced by an import of the theme (the theme loads Tailwind itself); otherwise it prints the line to change, or — when the theme is itself one of those files — a reminder that the app must import it.
+6. **Packages**: one install command for the missing ones (and upgrades of declared ones that are too old, llms.add.txt); then unmet peer dependencies are reported.
+7. **Notes**: items with a `docs` note print it last.
+
+## How it works
+
+`planPathAlias` loads the alias mapping (`tsconfig-paths.ts`: `tsconfig.json`, else `jsconfig.json`, relative `extends` up to 5 deep, `baseUrl`, and the first `references` entry with `paths` — Vite's `tsconfig.app.json`) and resolves each alias the way TypeScript does (exact pattern, else longest `*` prefix, first target). `resolveProjectPaths` turns the aliases into directories that must stay inside the project. Then the same planner as `add` fetches `utils` and `style` (llms.add.txt), and the edits run in order: config, tsconfig, Vite config, files, CSS variables, theme link, install.
+
+## Examples
+
+```sh
+$ bunx sinwan-ui init --defaults
+Created sinwan-ui.json.
+Items: utils, style
+Created src/lib/utils.ts
+Created src/styles/global.css
+Replaced @import "tailwindcss" in src/index.css with @import "./styles/global.css"; (the theme loads Tailwind).
+Running: bun add sinwan-ui-core@^2.0.0 clsx@^2.1.1 tailwind-merge@^3.7.3 tw-animate-css@^1.4.0
+Done. Add components with "sinwan-ui add <items...>".
+$ cat src/index.css
+@import "./styles/global.css";
+$ bunx sinwan-ui init
+Using existing sinwan-ui.json.
+src/index.css already imports src/styles/global.css.
+No new npm packages to install.
+```
+
+```sh
+# project: vite-app
+# A Vite app without paths: init adds the alias in both places.
+$ bunx sinwan-ui init --defaults
+Updated tsconfig.json: added "@/*": ["./src/*"] to compilerOptions.paths.
+Updated vite.config.ts: added the "@" alias to resolve.alias.
+$ cat vite.config.ts
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+export default defineConfig({
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  plugins: [sinwan()],
+```
+
+```sh
+# project: vite-app
+# The Vite alias follows the tsconfig paths.
+$ printf '{"compilerOptions":{"paths":{"@/*":["./app/*"]}}}\n' > tsconfig.json
+$ bunx sinwan-ui init --defaults --yes
+Updated vite.config.ts: added the "@" alias to resolve.alias.
+Created app/lib/utils.ts
+$ grep alias vite.config.ts
+  resolve: { alias: { "@": fileURLToPath(new URL("./app", import.meta.url)) } },
+```
+
+```sh
+# The theme cannot be the app's own stylesheet: nothing is written.
+$ printf '{"tsx":true,"tailwind":{"css":"src/index.css"},"aliases":{"components":"@/components","ui":"@/components/ui","lib":"@/lib","utils":"@/lib/utils","hooks":"@/hooks"},"packageManager":"bun"}\n' > sinwan-ui.json
+$ bunx sinwan-ui init --yes --overwrite
+sinwan-ui: src/index.css is the app's own stylesheet, not the sinwan-ui theme; the theme needs a file of its own. Set "tailwind": { "css": "src/styles/global.css" } in sinwan-ui.json and run "sinwan-ui init" again.
+(exit code 1)
+$ cat src/index.css
+@import "tailwindcss";
+```
+
+## Pitfalls
+
+- Keep the theme in its own file (the default `src/styles/global.css`); pointing `tailwind.css` at the app's stylesheet stops `init` with `… is the app's own stylesheet, not the sinwan-ui theme …`.
+- An existing `resolve.alias` entry for the prefix is left as it is, even if it points elsewhere than the tsconfig `paths`; make them agree.
+- Before sinwan-ui 1.1.0: `init` installed `sinwan-ui-core@^1.0.0` (the components need 2.x: `bun add sinwan-ui-core@^2.0.0`); with `tailwind.css` set to the entry stylesheet it skipped the theme, asked to import the file into itself and still said "Done." (`--overwrite` replaced the whole stylesheet); the Vite alias was always `"@"` → `./src`, whatever the tsconfig `paths` (and none for custom prefixes).
+- Only the five fixed `src/*.css` names count as entry stylesheets; elsewhere, change the import yourself as printed.
+- Without a terminal the edits are made without asking (as with `--yes`); use `--dry-run` to see them first.
+
+## Related
+
+- llms.config.txt — the file `init` writes
+- llms.add.txt — the installer it shares
+- llms.javascript.txt — `jsconfig.json` projects

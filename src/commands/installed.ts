@@ -24,7 +24,10 @@ export function withCssVars(files: readonly PlannedFile[], css: string, cssVars:
   });
 }
 
-/** Index items that have files and whose destination files all exist in the project. */
+/**
+ * Index items that have a file in the project. One is enough: a copy made before the item gained a
+ * file (an agent doc, a new hook) is still installed, and `diff` reports the file as missing.
+ */
 export async function installedItems(
   context: CommandContext,
   config: SinwanUiConfig,
@@ -39,7 +42,7 @@ export async function installedItems(
   const installed: InstalledItem[] = [];
   for (const item of items) {
     const files = await planFiles([item], targets, config);
-    if (files.length > 0 && files.every((file) => file.local !== null)) installed.push({ item, files });
+    if (files.some((file) => file.local !== null)) installed.push({ item, files });
   }
   const cssVars = installed.flatMap(({ item }) => (item.cssVars ? [item.cssVars] : []));
   return installed.map(({ item, files }) => ({ item, files: withCssVars(files, targets.paths.css, cssVars) }));

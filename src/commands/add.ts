@@ -2,7 +2,7 @@ import { requireConfig, type SinwanUiConfig } from "../config";
 import { CliError } from "../errors";
 import { loadProjectPaths, type ProjectPaths } from "../project-paths";
 import type { CommandContext } from "./context";
-import { applyCssVars, applyFiles, installPackages, installTargets, planInstall } from "./install-items";
+import { applyCssVars, applyFiles, installPackages, installTargets, planInstall, printItemDocs } from "./install-items";
 import { installedItemNames } from "./installed";
 import { fetchIndex } from "./progress";
 
@@ -36,5 +36,6 @@ export async function addCommand(context: CommandContext): Promise<number> {
   await applyFiles(context, plan);
   await applyCssVars(context, plan);
   await installPackages(context, config, plan);
+  printItemDocs(context, plan);
   return 0;
 }

@@ -26,6 +26,19 @@ export async function withProgress<T>(
   }
 }
 
+/**
+ * When `sinwan-ui.json` pins the default registry below the newest version this CLI supports:
+ * a line saying so, with how to compare and move. Empty otherwise.
+ */
+export function registryUpdateNote(context: CommandContext): string {
+  const choice = context.source.choice;
+  if (!choice?.newer || choice.version === null) return "";
+  return (
+    `${context.deps.colors.accent(`Registry ${choice.newer} is available`)} (this project uses ${choice.version}, from sinwan-ui.json "registryVersion"). ` +
+    `Compare with "sinwan-ui diff --registry-version ${choice.newer}", then set "registryVersion": "${choice.newer}".\n`
+  );
+}
+
 export function fetchIndex(context: CommandContext): Promise<RegistryIndex> {
   return withProgress(
     context,

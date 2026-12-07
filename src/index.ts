@@ -1,5 +1,5 @@
-import { resolve } from "node:path";
-import { parseCliArgs } from "./args";
+import { join, resolve } from "node:path";
+import { type ParsedArgs, parseCliArgs } from "./args";
 import { clackPrompts, clackSpinner, koloristColors } from "./clack";
 import { addCommand } from "./commands/add";
 import { buildCommand } from "./commands/build";
@@ -12,10 +12,12 @@ import { viewCommand } from "./commands/view";
 import { CancelledError, CliError, errorMessage } from "./errors";
 import { runInstallCommand } from "./install";
 import type { CliIo } from "./io";
-import { createRegistrySource } from "./registry-source";
+import { CONFIG_FILE } from "./config";
+import { createRegistrySource, type FetchLike, type RegistrySource } from "./registry-source";
+import { readPinnedRegistryVersion, resolveRegistryVersion } from "./registry-version";
 import { closeMatches } from "./suggest";
 import type { Colors } from "./ui";
-import { CLI_VERSION, DEFAULT_REGISTRY_REF, defaultRegistryUrl } from "./version";
+import { AGENT_DOCS_URL, CLI_VERSION, REGISTRY_ROOT_ENV, registryVersionsUrl } from "./version";
 
 export type { CliDeps } from "./commands/context";
 export type { CliIo } from "./io";
@@ -30,6 +32,9 @@ const COMMANDS = new Map<string, CommandHandler>([
   ["diff", diffCommand],
   ["build", buildCommand],
 ]);
+
+/** Every command name (`help` included), for the agent-docs check. */
+export const COMMAND_NAMES: readonly string[] = [...COMMANDS.keys(), "help"];
 
 export function helpText(colors: Colors): string {
   return `${colors.accent(`sinwan-ui ${CLI_VERSION}`)} — copy sinwan-ui components into your project
@@ -56,15 +61,46 @@ ${colors.heading("Options:")}
   -a, --all                      add: add every item of the registry
   -p, --path <dir>               add: install registry:ui files into this directory
   --output <dir>                 build: output directory (default: public/r)
-  --registry <url-or-dir>        Registry base URL or local directory
-                                 (default: ${defaultRegistryUrl("<ref>")})
-  --ref <tag-or-branch>          Git ref of the default registry (default: ${DEFAULT_REGISTRY_REF})
+  --registry-version <version>   Default registry version or range (default: sinwan-ui.json
+                                 "registryVersion", else the newest this CLI supports, from
+                                 ${registryVersionsUrl()})
+  --registry <url-or-dir>        Another registry: base URL or local directory
+  --ref <tag-or-branch>          Git tag or branch of the default registry (instead of a version)
   --dry-run                      Print planned writes and the install command; change nothing
   -h, --help                     Show this help
   -v, --version                  Print the version
 
 Prompts and spinners need a terminal; without one the CLI behaves as with --yes.
+${REGISTRY_ROOT_ENV} replaces the default registry's root (a mirror URL or directory).
+Docs for coding agents: ${AGENT_DOCS_URL}
 `;
+}
+
+/** Commands that read the default registry; only they resolve its version. */
+const REGISTRY_COMMANDS: ReadonlySet<string> = new Set(["init", "add", "list", "search", "view", "diff"]);
+
+async function openRegistrySource(
+  command: string,
+  options: ParsedArgs["options"],
+  projectDir: string,
+  cwd: string,
+  fetchFn: FetchLike,
+  io: CliIo,
+  colors: Colors,
+): Promise<RegistrySource> {
+  const explicit = options.registry !== undefined || options.ref !== undefined;
+  if (explicit && options.registryVersion !== undefined) {
+    throw new CliError("--registry-version applies to the default registry; remove it when using --registry or --ref.");
+  }
+  const base = { registry: options.registry, ref: options.ref, cwd, fetch: fetchFn };
+  if (explicit || !REGISTRY_COMMANDS.has(command)) return createRegistrySource(base);
+  const choice = await resolveRegistryVersion({
+    requested: options.registryVersion,
+    pinned: await readPinnedRegistryVersion(join(projectDir, CONFIG_FILE)),
+    fetch: fetchFn,
+  });
+  if (choice.warning) io.stderr(`${colors.warn("warning:")} ${choice.warning}\n`);
+  return createRegistrySource({ ...base, choice });
 }
 
 function unknownCommandMessage(command: string): string {
@@ -102,19 +138,15 @@ export async function run(
       colors,
       isTTY: deps.isTTY ?? (process.stdin.isTTY === true && process.stdout.isTTY === true),
     };
+    const projectDir = resolve(resolved.cwd, options.cwd ?? ".");
     return await handler({
       io,
       options,
       args: positionals,
       deps: resolved,
       interactive: resolved.isTTY && !options.yes,
-      projectDir: resolve(resolved.cwd, options.cwd ?? "."),
-      source: createRegistrySource({
-        registry: options.registry,
-        ref: options.ref,
-        cwd: resolved.cwd,
-        fetch: resolved.fetch,
-      }),
+      projectDir,
+      source: await openRegistrySource(command, options, projectDir, resolved.cwd, resolved.fetch, io, colors),
     });
   } catch (error) {
     if (error instanceof CancelledError) {

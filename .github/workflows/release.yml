@@ -31,17 +31,17 @@ jobs:
           fi
           grep -q "^## \[${VERSION}\]" CHANGELOG.md || { echo "CHANGELOG.md has no [${VERSION}] entry"; exit 1; }
 
-      # The CLI reads components from sinwan-ui-registry at the tag matching its own version.
-      - name: Check the matching registry tag is published
-        run: |
-          URL="https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/${GITHUB_REF_NAME}/public/r/index.json"
-          curl -fsS "$URL" -o /dev/null || { echo "Registry not found at $URL. Push tag ${GITHUB_REF_NAME} in sinwanjs/sinwan-ui-registry (public repo) first."; exit 1; }
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Check a compatible registry version is published
+        run: bun run check:registry
+
       - name: Typecheck
         run: bun run typecheck
+
+      - name: Agent docs
+        run: bun run check:agents
 
       - name: Test
         run: bun run test

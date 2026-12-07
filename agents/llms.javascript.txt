@@ -1,0 +1,48 @@
+# sinwan-ui — javascript
+
+> Sources: src/js-convert.ts, src/jsx-restore.ts · Config: `"tsx": false` in `sinwan-ui.json`
+
+## Purpose
+
+Lets a JavaScript app (no TypeScript) use the registry: with `"tsx": false`, every TypeScript file is copied as JavaScript — `.tsx` → `.jsx`, `.ts` → `.js` — with the JSX kept as JSX (the Sinwan compiler needs it) and the comments the compiler reads kept in place.
+
+## Usage
+
+- `init` picks `"tsx": false` by itself for a project that has a `jsconfig.json` and no `tsconfig.json` (in a terminal, it asks "Use TypeScript …?", defaulting to whether a `tsconfig.json` exists). Aliases then come from `jsconfig.json` `compilerOptions.paths`, which `init` creates or completes like a tsconfig.
+- Converted: `.ts`, `.tsx`, `.mts`, `.cts` files, and explicit `.ts`/`.tsx` extensions in import specifiers. Not copied: declaration files (`.d.ts`). Copied unchanged: `.css`, `.txt` (agent docs), `.json`, existing `.js`.
+- Types disappear (annotations, `type` imports, interfaces); everything else compiles to the same code.
+
+## How it works
+
+`toJavaScript` strips the types with Bun's transpiler while compiling JSX to calls of a private factory (`__sinwanUiJsx`), turns those calls back into JSX (`jsx-restore.ts`, a small scanner over Bun's output), and re-attaches the file's leading comment block and the comments directly above top-level declarations (Bun drops comments). The result is accepted only if Bun compiles it to exactly the same code as the TypeScript source; otherwise the file is refused (nothing is written). A comment the Sinwan compiler reads (`@sinwan-…`, `sinwan-snapshot`) that cannot be put back above its declaration also refuses the file.
+
+## Examples
+
+```sh
+# project: js-app
+$ bunx sinwan-ui init --defaults --yes
+Items: utils, style
+Created src/lib/utils.js
+Created src/styles/global.css
+$ bunx sinwan-ui add calendar
+Created src/components/ui/calendar/calendar.jsx
+Created src/components/ui/calendar/index.js
+Created src/components/ui/calendar/useCalendar.js
+Created src/components/ui/calendar/llms.calendar.txt
+$ grep -c "@sinwan-pure" src/components/ui/calendar/useCalendar.js
+4
+$ head -n 1 src/components/ui/calendar/calendar.jsx
+/** Agent docs: llms.calendar.txt (next to this file). */
+```
+
+## Pitfalls
+
+- Comments inside function bodies are not kept (only the file header and comments directly above top-level declarations). Registry files keep compiler directives at the top level, so they survive.
+- A refused file stops the whole `add` with `Cannot convert <file> to JavaScript (…). Set "tsx": true in sinwan-ui.json to copy TypeScript instead.`
+- The component docs (`llms.<item>.txt`) show TypeScript; in a JavaScript app drop the type annotations from their examples.
+- Converting needs the file to compile with Bun's JSX settings; a registry of your own that uses unusual syntax may be refused — keep `"tsx": true` there.
+
+## Related
+
+- llms.config.txt — `tsx`
+- llms.add.txt — where converted files go

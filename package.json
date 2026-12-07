@@ -1,6 +1,6 @@
 {
   "name": "sinwan-ui",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "CLI for the sinwan-ui component registry: copies components into your Sinwan app, like shadcn.",
   "author": "Mohammed Ben Cheikh",
   "license": "MIT",
@@ -16,6 +16,7 @@
   },
   "files": [
     "dist",
+    "agents",
     "CHANGELOG.md"
   ],
   "keywords": [
@@ -30,7 +31,10 @@
   "scripts": {
     "build": "bun run build.ts",
     "test": "bun test --coverage ./__tests__",
-    "typecheck": "bunx tsc -p tsconfig.json"
+    "typecheck": "bunx tsc -p tsconfig.json",
+    "check:agents": "bun run scripts/check-agents-main.ts",
+    "check:registry": "bun run scripts/check-registry-main.ts",
+    "prepublishOnly": "bun run typecheck && bun run check:agents && bun run test && bun run build"
   },
   "devDependencies": {
     "@clack/prompts": "^0.10.0",

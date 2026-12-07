@@ -4,6 +4,7 @@ import type {
   RegistryIndexEntry,
   RegistryItem,
 } from "../registry/schema";
+import { ITEM_NAME } from "../item-ref";
 import { compareStrings, RegistryBuildError } from "./errors";
 import type { ManifestFile, ManifestItem, PackageInfo, RegistryManifest } from "./manifest";
 import { classifyImport, emittedPath, type ImportScope, rootForType } from "./resolve";
@@ -13,8 +14,8 @@ import { type ModuleLoader, scanModule, type SpecifierOccurrence } from "./scan-
 export const REGISTRY_ITEM_SCHEMA_URL =
   "https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/main/registry-item.schema.json";
 
-/** Item names, which are also output file names (`<name>.json`). */
-export const ITEM_NAME_PATTERN = /^[a-z0-9-]+$/;
+/** Item names, which are also output file names (`<name>.json`): the same rule as `sinwan-ui add`. */
+export const ITEM_NAME_PATTERN: RegExp = ITEM_NAME;
 
 const RESERVED_NAMES: ReadonlySet<string> = new Set(["index"]);
 
@@ -239,6 +240,7 @@ export async function buildRegistry(input: RegistryBuildInput): Promise<Registry
     name: manifest.name,
     ...(manifest.homepage === undefined ? {} : { homepage: manifest.homepage }),
     version: input.packageInfo.version,
+    ...(manifest.cli === undefined ? {} : { cli: manifest.cli }),
     items: items.map(toIndexEntry),
   };
   return { index, items };

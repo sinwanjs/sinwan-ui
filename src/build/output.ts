@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isRegistryItem } from "../registry/schema";
+import { isRegistryItem, isRegistryVersions, type RegistryIndex, type RegistryVersionEntry, type RegistryVersions } from "../registry/schema";
+import { VERSIONS_FILE } from "../version";
 import { ITEM_NAME_PATTERN, type RegistryBuild } from "./build";
 import { compareStrings } from "./errors";
 
@@ -23,6 +24,32 @@ export function serializeRegistry(build: RegistryBuild): Map<string, string> {
     [INDEX_FILE, serializeJson(build.index)],
     ...build.items.map((item): [string, string] => [`${item.name}.json`, serializeJson(item)]),
   ]);
+}
+
+/**
+ * `versions.json` after this build: the earlier file's entries (when `existing` is a versions file
+ * of the same registry), with this version added or replaced, newest first; `latest` is the newest
+ * stable version.
+ */
+export function nextVersions(existing: unknown, index: RegistryIndex): RegistryVersions {
+  const previous = isRegistryVersions(existing) && existing.name === index.name ? existing.versions : [];
+  const entry: RegistryVersionEntry = index.cli === undefined ? { version: index.version } : { version: index.version, cli: index.cli };
+  const versions = [entry, ...previous.filter((item) => item.version !== index.version)].sort((a, b) =>
+    Bun.semver.order(b.version, a.version),
+  );
+  const latest = versions.find((item) => !item.version.includes("-")) ?? entry;
+  return { name: index.name, latest: latest.version, versions };
+}
+
+/** Reads `<outDir>/versions.json` (if any) and returns the merged file content for this build. */
+export async function serializeVersions(outDir: string, index: RegistryIndex): Promise<string> {
+  let existing: unknown;
+  try {
+    existing = JSON.parse(await readFile(join(outDir, VERSIONS_FILE), "utf8"));
+  } catch {
+    existing = undefined;
+  }
+  return serializeJson(nextVersions(existing, index));
 }
 
 async function isGeneratedItem(path: string): Promise<boolean> {

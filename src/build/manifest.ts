@@ -40,6 +40,8 @@ export interface ManifestItem {
 export interface RegistryManifest {
   name: string;
   homepage?: string;
+  /** sinwan-ui versions that can install this registry (a semver range), copied to `index.json` and `versions.json`. */
+  cli?: string;
   aliasRoots: AliasRoots;
   items: ManifestItem[];
 }
@@ -198,6 +200,8 @@ export function parseRegistryManifest(value: unknown, source: string): RegistryM
   const { name } = value;
   if (typeof name !== "string" || name.length === 0) problems.push("name must be a non-empty string");
   const homepage = readOptionalString(value, "homepage", "manifest", problems);
+  const cli = readOptionalString(value, "cli", "manifest", problems);
+  if (cli !== undefined && !/\d/.test(cli)) problems.push(`manifest.cli "${cli}" must be a semver range such as ">=1.1.0 <2.0.0"`);
   const aliasRoots = readAliasRoots(value.aliasRoots, problems);
   const items: ManifestItem[] = [];
   if (Array.isArray(value.items)) {
@@ -213,6 +217,7 @@ export function parseRegistryManifest(value: unknown, source: string): RegistryM
   }
   const manifest: RegistryManifest = { name, aliasRoots, items };
   if (homepage !== undefined) manifest.homepage = homepage;
+  if (cli !== undefined) manifest.cli = cli;
   return manifest;
 }
 

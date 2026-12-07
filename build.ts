@@ -1,5 +1,5 @@
 import { chmod, rm } from "node:fs/promises";
-import { checkCliBundle } from "./scripts/dist-check";
+import { AGENT_DOCS_BANNER, checkCliBundle, withAgentDocsBanner } from "./scripts/dist-check";
 
 const ROOT = import.meta.dir;
 const SRC = `${ROOT}/src`;
@@ -22,7 +22,10 @@ async function buildCli(): Promise<void> {
     for (const log of result.logs) console.error(log);
     throw new Error("CLI Bun.build failed");
   }
-  const problems = checkCliBundle(await Bun.file(`${DIST}/cli.js`).text());
+  const bundle = withAgentDocsBanner(await Bun.file(`${DIST}/cli.js`).text());
+  await Bun.write(`${DIST}/cli.js`, bundle);
+  console.log(`  ${AGENT_DOCS_BANNER}`);
+  const problems = checkCliBundle(bundle);
   if (problems.length > 0) throw new Error(problems.join("\n"));
   await chmod(`${DIST}/cli.js`, 0o755);
 }

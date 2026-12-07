@@ -5,7 +5,7 @@ import type { Colors } from "../ui";
 import { expectNoArgs, type CommandContext } from "./context";
 import { installTargets } from "./install-items";
 import { installedItemNames } from "./installed";
-import { fetchIndex } from "./progress";
+import { fetchIndex, registryUpdateNote } from "./progress";
 
 /** One aligned row per entry: `✓`/blank marker, name, dimmed description. */
 export function itemRows(
@@ -40,5 +40,7 @@ export async function listCommand(context: CommandContext): Promise<number> {
       ? `\n${installed.size} of ${index.items.length} installed (✓).\n`
       : '\nRun "sinwan-ui init" to set up this project.\n',
   );
+  const note = registryUpdateNote(context);
+  if (note) io.stdout(`\n${note}`);
   return 0;
 }

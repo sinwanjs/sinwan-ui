@@ -21,6 +21,8 @@ export interface SinwanUiConfig {
   aliases: Aliases;
   /** `@namespace` → item URL (or local path) template containing `{name}`. */
   registries?: Record<string, string>;
+  /** Version (or range) of the default registry this project uses; the newest supported one when absent. */
+  registryVersion?: string;
   packageManager: PackageManager;
 }
 
@@ -92,6 +94,9 @@ export function configProblems(value: unknown): string[] {
     problems.push('"tailwind.css" must be a non-empty string');
   }
   problems.push(...aliasProblems(value.aliases), ...registriesProblems(value.registries));
+  if (value.registryVersion !== undefined && !isNonEmptyString(value.registryVersion)) {
+    problems.push('"registryVersion" must be a non-empty string (a version such as "1.1.0", or a range)');
+  }
   if (!isPackageManager(value.packageManager)) {
     problems.push(`"packageManager" must be one of ${PACKAGE_MANAGERS.join(", ")}`);
   }
@@ -164,6 +169,7 @@ export function createConfig(options: {
   css: string;
   aliases: Aliases;
   packageManager: PackageManager;
+  registryVersion?: string;
 }): SinwanUiConfig {
   return {
     $schema: CONFIG_SCHEMA_URL,
@@ -171,6 +177,7 @@ export function createConfig(options: {
     tailwind: { css: options.css },
     aliases: options.aliases,
     registries: {},
+    ...(options.registryVersion === undefined ? {} : { registryVersion: options.registryVersion }),
     packageManager: options.packageManager,
   };
 }

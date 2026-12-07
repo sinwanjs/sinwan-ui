@@ -16,12 +16,12 @@ import { pathExists } from "../fs-utils";
 import { readProjectDependencies } from "../install";
 import { resolveProjectPaths } from "../project-paths";
 import { expectNoArgs, type CommandContext } from "./context";
-import { applyCssVars, applyFiles, installPackages, planInstall } from "./install-items";
+import { applyCssVars, applyFiles, installPackages, planInstall, printItemDocs } from "./install-items";
 import { linkThemeStylesheet } from "./link-stylesheet";
 import { applyViteAlias, planPathAlias } from "./path-alias";
 
 export const INIT_ITEMS = ["utils", "style"] as const;
-export const CORE_PACKAGE = "sinwan-ui-core@^1.0.0";
+export const CORE_PACKAGE = "sinwan-ui-core@^2.0.0";
 const REQUIRED_PACKAGES = ["sinwan", "tailwindcss"] as const;
 
 type ConfigOrigin = "existing" | "created" | "migrated";
@@ -59,8 +59,26 @@ async function usesTypeScript(context: CommandContext, prompt: boolean): Promise
   return context.deps.prompts.confirm("Use TypeScript (copy .tsx/.ts files instead of .jsx/.js)?", hasTsconfig);
 }
 
+/**
+ * The registry version a new config pins: the one this run resolved from `versions.json` (the
+ * newest supported, or `--registry-version`), so later commands install the same components.
+ */
+function pinnedRegistryVersion(context: CommandContext): string | undefined {
+  const choice = context.source.choice;
+  return choice && choice.version !== null && (choice.source === "latest" || choice.source === "option")
+    ? choice.version
+    : undefined;
+}
+
 async function newConfig(context: CommandContext, css: string, tsx: boolean, aliases: Aliases): Promise<SinwanUiConfig> {
-  return createConfig({ tsx, css, aliases, packageManager: await detectPackageManager(context.projectDir) });
+  const registryVersion = pinnedRegistryVersion(context);
+  return createConfig({
+    tsx,
+    css,
+    aliases,
+    packageManager: await detectPackageManager(context.projectDir),
+    ...(registryVersion === undefined ? {} : { registryVersion }),
+  });
 }
 
 async function initConfig(
@@ -134,12 +152,13 @@ export async function initCommand(context: CommandContext): Promise<number> {
 
   await saveConfig(context, config, origin);
   await alias.apply();
-  await applyViteAlias(context);
+  await applyViteAlias(context, config, alias.source);
   await warnAboutRequiredPackages(context);
   await applyFiles(context, plan);
   await applyCssVars(context, plan);
   await linkThemeStylesheet(context, paths.css);
   await installPackages(context, config, plan);
+  printItemDocs(context, plan);
   io.stdout(`${colors.success("Done.")} Add components with "sinwan-ui add <items...>".\n`);
   return 0;
 }

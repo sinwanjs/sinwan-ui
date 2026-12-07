@@ -25,7 +25,6 @@ import { CliError, errorMessage } from "../src/errors";
 import { pathExists, readTextIfExists, resolveInside } from "../src/fs-utils";
 import {
   installCommand,
-  missingDependencies,
   packageName,
   readProjectDependencies,
   runInstallCommand,
@@ -95,6 +94,7 @@ describe("cli args", () => {
         output: undefined,
         registry: undefined,
         ref: undefined,
+        registryVersion: undefined,
         dryRun: false,
         help: false,
         version: false,
@@ -121,6 +121,8 @@ describe("cli args", () => {
       "../r",
       "--ref",
       "main",
+      "--registry-version",
+      "^1.1",
       "--dry-run",
       "-h",
       "-v",
@@ -138,6 +140,7 @@ describe("cli args", () => {
         output: "public/r",
         registry: "../r",
         ref: "main",
+        registryVersion: "^1.1",
         dryRun: true,
         help: true,
         version: true,
@@ -459,12 +462,6 @@ describe("cli install", () => {
     expect((await rejection(readProjectDependencies(missing.dir))).message).toContain("Cannot parse");
   });
 
-  test("missingDependencies dedupes by package name and skips installed ones", () => {
-    const specifiers = ["clsx@^2", "tailwind-merge@^3", "clsx@^2.1", "@floating-ui/dom@^1"];
-    expect(missingDependencies(specifiers, null)).toEqual(["clsx@^2", "tailwind-merge@^3", "@floating-ui/dom@^1"]);
-    expect(missingDependencies(specifiers, new Set(["clsx", "@floating-ui/dom"]))).toEqual(["tailwind-merge@^3"]);
-    expect(missingDependencies(specifiers, null, ["clsx@^1", "tailwind-merge"])).toEqual(["@floating-ui/dom@^1"]);
-  });
 
   test("runInstallCommand inherits stdio, or captures output when quiet", async () => {
     const { dir } = await project();

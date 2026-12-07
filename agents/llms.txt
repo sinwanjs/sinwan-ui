@@ -1,0 +1,45 @@
+# sinwan-ui (CLI)
+
+> The command-line tool of the sinwan-ui component registry, like `shadcn`: `bunx sinwan-ui init` sets a Sinwan + Tailwind v4 app up, `bunx sinwan-ui add <items...>` copies components (with their registry dependencies and npm packages) into your source tree, `diff` shows what changed upstream, and `build` turns your own `registry.json` into a registry. Read "Rules" before running it in an app.
+
+These files describe the `sinwan-ui` CLI for coding agents, one doc per task. The package is the CLI only (`dist/cli.js`, no library API). Run it with `bunx sinwan-ui …` (or `npx sinwan-ui …`); these docs ship in the package (`node_modules/sinwan-ui/agents/`) and `sinwan-ui --help` ends with their URL. The components themselves are documented next to each copied file (`src/components/ui/llms.<item>.txt` after `sinwan-ui add <item>`); the registry's own index is `sinwan-ui-registry/agents/llms.txt`.
+
+## Rules
+
+- **Run `sinwan-ui init` once, then `sinwan-ui add <items...>`**: `add` needs `sinwan-ui.json` and an `@/*` path alias. [init](llms.init.txt), [add](llms.add.txt)
+- **The copied code is the app's**: edit it freely; `sinwan-ui diff [item]` shows registry changes, `add <item>` takes new files but keeps changed ones unless `--overwrite` (which discards your edits in that file). Apply updates as a patch when the copy has local edits. [diff](llms.diff.txt)
+- **Non-interactive by default for agents**: without a terminal (or with `-y, --yes`) nothing is asked: defaults are used and local files that differ are kept. Preview any command with `--dry-run`. [cli](llms.cli.txt)
+- **Imports are rewritten to your aliases**: registry files import `@/components/ui/…`, `@/lib/utils`, …; `add` maps them to `sinwan-ui.json` `aliases`, which must resolve through `compilerOptions.paths` (and Vite's `resolve.alias`). [config](llms.config.txt)
+- **Registry versions**: the registry is released on its own (`versions.json`). By default the CLI uses the newest version it supports; `init` pins it as `"registryVersion"` in `sinwan-ui.json`, so a project keeps installing the same components until you move the pin; `--registry-version` picks another for one command. `list`/`diff` say when a newer one exists. [registries](llms.registries.txt)
+- **Item names**: a bare name (`button`) is the default registry; `@namespace/name`, an item URL or `./item.json` work too. Find names with `sinwan-ui list` / `sinwan-ui search <query>`. [registries](llms.registries.txt), [browse](llms.browse.txt)
+- **Package versions are kept in line**: `init` installs `sinwan-ui-core@^2.0.0`; `add` upgrades a declared package whose version does not satisfy an item's range (`Upgrading … → …`) and warns about unmet peer dependencies (`sinwan@>=2.6.1`) with the command to run. [add](llms.add.txt)
+- **JavaScript apps** (`"tsx": false`) get `.jsx`/`.js` copies, converted from the TypeScript sources. [javascript](llms.javascript.txt)
+- **Exit codes**: 0 on success, 1 on an error or a cancelled prompt; `diff` also exits 1 when something differs.
+- Behaviour changed in sinwan-ui 1.1.0 (registry versions, package versions, partial copies, the theme path, the Vite alias, item notes, item names): each doc's Pitfalls end with what 1.0.0 did ("Before sinwan-ui 1.1.0: …"); run `bunx sinwan-ui@latest`.
+- Examples in these docs are tested: each `sh` session runs against the registry in a fresh project, and the lines under a `$` command appear in its output in that order.
+
+## Tasks
+
+| Need | Read |
+| --- | --- |
+| Set a new or existing app up | [init](llms.init.txt), [config](llms.config.txt) |
+| Add components | [add](llms.add.txt) |
+| Find an item | [browse](llms.browse.txt) |
+| See or take registry updates | [diff](llms.diff.txt), [add](llms.add.txt) |
+| Pick or move the registry version | [registries](llms.registries.txt), [config](llms.config.txt) |
+| Use another registry, a namespace, an item URL or file | [registries](llms.registries.txt) |
+| A JavaScript (no TypeScript) app | [javascript](llms.javascript.txt) |
+| Publish your own registry | [build](llms.build.txt) |
+| Commands, options, exit codes, prompts | [cli](llms.cli.txt) |
+
+## Docs
+
+- [cli](llms.cli.txt): commands, global options, prompts and `--yes`, `--dry-run`, errors and exit codes
+- [config](llms.config.txt): `sinwan-ui.json` fields
+- [init](llms.init.txt): `sinwan-ui init` — config, path alias, Vite alias, theme, base items
+- [add](llms.add.txt): `sinwan-ui add` — dependencies, file placement, conflicts, npm installs, CSS variables
+- [javascript](llms.javascript.txt): `"tsx": false` projects
+- [registries](llms.registries.txt): registry versions (`--registry-version`, `registryVersion`, `versions.json`), `--registry`, `--ref`, namespaces, item URLs and files, the formats
+- [browse](llms.browse.txt): `sinwan-ui list`, `sinwan-ui search`, `sinwan-ui view`
+- [diff](llms.diff.txt): `sinwan-ui diff` — what is installed, what changed
+- [build](llms.build.txt): `sinwan-ui build` — your own registry from `registry.json`

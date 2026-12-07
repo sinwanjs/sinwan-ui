@@ -1,0 +1,64 @@
+# sinwan-ui — browse
+
+> Sources: src/commands/list.ts, src/commands/search.ts, src/commands/view.ts · Commands: `sinwan-ui list`, `sinwan-ui search <query>`, `sinwan-ui view <items...>`
+
+## Purpose
+
+Find an item before adding it: list the registry (with what this app already has), search it, and print an item's JSON — its files, dependencies and npm packages — without writing anything.
+
+## Usage
+
+- `sinwan-ui list [--registry-version …|--registry …|--ref …] [-p <dir>]` — the registry name, version and location, one row per index item: `✓` when installed in this app, name, description; then `N of M installed (✓).` (or a hint to run `init` when there is no `sinwan-ui.json`), and a line when a newer registry version than the project's `registryVersion` is available.
+- `sinwan-ui search <query>` — case-insensitive match on name, title and description; exact name first, then name prefix, name substring, title, description. `No items match "<query>".` when nothing does (exit code 0).
+- `sinwan-ui view <items...>` — the item JSON exactly as fetched (imports not rewritten): one object for one item, an array for several. Accepts every reference form (llms.registries.txt); does not fetch dependencies.
+
+## How it works
+
+All three read the registry index once. `list` also fetches every item and plans its files against this project to decide installed (llms.diff.txt): an item is installed when at least one of its files exists.
+
+## Examples
+
+```sh
+$ bunx sinwan-ui search command
+1 item matches "command"
+    command  Command palette with search, groups and keyboard navigation.
+$ bunx sinwan-ui list
+sinwan-ui 1.1.1 (https://raw.githubusercontent.com/sinwanjs/sinwan-ui-registry/v1.1.1/public/r)
+Run "sinwan-ui init" to set up this project.
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui list
+  ✓ style             Global stylesheet with theme tokens, palettes and custom variants.
+  ✓ utils             Class name helper combining clsx and tailwind-merge.
+2 of 66 installed (✓).
+$ bunx sinwan-ui view kbd
+  "name": "kbd",
+  "type": "registry:ui",
+  "dependencies": [],
+  "devDependencies": [],
+  "registryDependencies": [
+    "utils"
+```
+
+```sh
+# Which npm packages and items would `add chart` bring?
+$ bunx sinwan-ui view chart
+  "dependencies": [
+    "echarts-gl@^2.1.0",
+    "echarts@^6.1.0"
+  ],
+  "registryDependencies": [
+    "utils"
+  ],
+```
+
+## Pitfalls
+
+- `list` in a configured app makes one request per registry item (it compares files); it is slower than `search` against the remote registry.
+- Before sinwan-ui 1.1.0: an item whose copy lacked any file of the current registry version (the `llms.<item>.txt` docs added on 2026-12-02) was not marked ✓.
+- Run `list` with the same `--path` you gave `add`, or `registry:ui` items placed there are not found.
+- `search` does not mark installed items; use `list` for that.
+
+## Related
+
+- llms.registries.txt — reference forms and the item format
+- llms.add.txt, llms.diff.txt

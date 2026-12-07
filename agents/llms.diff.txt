@@ -1,0 +1,70 @@
+# sinwan-ui — diff
+
+> Sources: src/commands/diff.ts, src/commands/installed.ts, src/diff.ts · Command: `sinwan-ui diff [item]`
+
+## Purpose
+
+Compares the app's copies with the registry: without an item, which installed items have files that differ; with an item, a unified diff of each of its files. Use it before updating, to keep your local edits and take the registry's changes as a patch.
+
+## Usage
+
+`sinwan-ui diff [item] [-p <dir>] [--registry …|--ref …] [--cwd <dir>]`
+
+- `sinwan-ui diff` — `N installed items match the registry.` (exit 0), or `Installed items that differ from the registry:` with one line per item and its differing files, missing ones marked `(missing)` (exit 1).
+- `sinwan-ui diff <item>` — for each file of the item: a unified diff (`--- <file> (local)`, `+++ <file> (registry)`, 3 lines of context), or `<file>: missing locally (run "sinwan-ui add <item>")`; `<item> matches the registry.` when nothing differs. Exit 1 when anything differs or is missing. Dependencies are not compared; diff them by name.
+- Needs `sinwan-ui.json`; any reference form works for `<item>` (llms.registries.txt).
+- Compares with the project's registry version (`registryVersion`); `--registry-version <new>` compares with another one before moving to it. When a newer supported version exists, the output ends with `Registry <new> is available (this project uses <old>, …)`.
+
+## How it works
+
+The registry side is prepared exactly as `add` would write it — imports rewritten to your aliases, converted to JavaScript for `"tsx": false` (llms.add.txt) — so only real differences show. "Installed" (here and in `list`) means: at least one of the item's files exists in the project, so a copy made before the item gained a file (an agent doc, a new hook) is still compared, and the new file shows as missing. For the theme stylesheet, the CSS variables that installed items add are merged into the registry side first, so variables `add` wrote do not count as local changes. The patch comes from a line-based longest-common-subsequence diff.
+
+## Examples
+
+```sh
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add badge
+$ sed -i.bak 's/rounded-4xl/rounded-md/' src/components/ui/badge.tsx && rm src/components/ui/badge.tsx.bak
+$ bunx sinwan-ui diff
+Installed items that differ from the registry:
+  badge: src/components/ui/badge.tsx
+Run "sinwan-ui diff <item>" to see the changes.
+(exit code 1)
+$ bunx sinwan-ui diff badge
+--- src/components/ui/badge.tsx (local)
++++ src/components/ui/badge.tsx (registry)
+(exit code 1)
+```
+
+```sh
+# A copy made before the item gained a file: the new file is reported, `add` brings it.
+$ bunx sinwan-ui init --defaults --yes
+$ bunx sinwan-ui add kbd
+$ rm src/components/ui/llms.kbd.txt
+$ bunx sinwan-ui diff
+Installed items that differ from the registry:
+  kbd: src/components/ui/llms.kbd.txt (missing)
+(exit code 1)
+$ bunx sinwan-ui diff kbd
+src/components/ui/llms.kbd.txt: missing locally (run "sinwan-ui add kbd")
+(exit code 1)
+$ bunx sinwan-ui add kbd
+Created src/components/ui/llms.kbd.txt
+$ bunx sinwan-ui diff
+3 installed items match the registry.
+```
+
+## Pitfalls
+
+- A file of your own at an item's destination (your `src/components/ui/input.tsx`) makes that item count as installed, and `diff` compares it.
+- Before sinwan-ui 1.1.0: an item counted as installed only when every file existed, so copies made before the `llms.<item>.txt` docs (2026-12-02) were skipped by `diff`, which then reported everything as matching.
+- A diff against your own edits shows both your change and the registry's as one hunk: read it as "registry − local", then reapply only the registry side.
+- Pass the same `--path` you gave `add`, or `registry:ui` copies placed there count as missing.
+- Exit code 1 means "differs", not "failed": in scripts, read the output.
+- The comparison is exact text: line endings or a formatter run on the copy make every line differ.
+
+## Related
+
+- llms.add.txt — taking an update (`--overwrite` replaces whole files)
+- llms.registries.txt — registry versions
+- llms.browse.txt — `list` uses the same "installed" rule
